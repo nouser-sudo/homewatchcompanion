@@ -1,0 +1,5 @@
+# Your WiFi password lives here. Never commit it.
+firmware/HomeWatch/homewatch_config.h
+# Build output (also contains a copy of config.h)
+firmware/build/
+node_modules/
