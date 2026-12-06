@@ -98,7 +98,8 @@ bool holdingWifi = false, holdingBle = false;  // which scanners this page holds
 bool holdingSniff = false;                     // the listen-only capture (Cameras view)
 uint32_t camStartMs = 0, camRefreshMs = 0;
 // The first pass over the channels is done. (Signed: the frame's "now" can be a moment before camStartMs.)
-bool camSwept(uint32_t now) { return (int32_t)(now - camStartMs) >= (int32_t)CAM_SWEEP_MS; }
+// The first pass over the channels is done (never on the PC version, which can't listen: no all-clear there).
+bool camSwept(uint32_t now) { return SNIFF_POSSIBLE && (int32_t)(now - camStartMs) >= (int32_t)CAM_SWEEP_MS; }
 bool redrawNow = true;
 uint32_t lastFrameMs = 0, lastLogMs = 0;
 int loggedAps = -1, loggedDevs = -1;
@@ -322,6 +323,9 @@ void drawStrongest() {
     if (filter == SHOW_CAMERAS && camSwept(millis())) {
       frame.drawString("No camera signs", PANEL_X + 10, 20);
       frame.drawString("on 2.4 GHz.", PANEL_X + 10, 36);
+    } else if (filter == SHOW_CAMERAS && !SNIFF_POSSIBLE) {
+      frame.drawString("Camera signs", PANEL_X + 10, 20);
+      frame.drawString("need the board.", PANEL_X + 10, 36);
     } else if (filter == SHOW_TRACKERS && millis() - trkStartMs >= TRK_LISTEN_MS) {
       frame.drawString("No trackers", PANEL_X + 10, 20);
       frame.drawString("heard.", PANEL_X + 10, 36);
@@ -387,6 +391,7 @@ void draw(uint32_t now) {
     snprintf(right, sizeof right, "Trackers: %d (+%d near owner)", devCount, nearOwnerCount);
   else if (filter == SHOW_TRACKERS) snprintf(right, sizeof right, "Trackers: %d", devCount);
   else if (camCount || camSwept(now)) snprintf(right, sizeof right, "Cameras: %d", camCount);
+  else if (!SNIFF_POSSIBLE) snprintf(right, sizeof right, "Cameras: board only");
   else snprintf(right, sizeof right, "Cameras: listening %lus", (unsigned long)(max<int32_t>(0, (int32_t)(now - camStartMs)) / 1000));
   drawHeader("Radar", right, headerColor());
 

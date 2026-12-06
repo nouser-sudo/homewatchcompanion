@@ -110,7 +110,7 @@ void build(uint32_t now) {
   int apCount = sniffAps(aps, SNIFF_APS);
   uint32_t listened = now - startMs;
   if (sniffNote()[0]) reportAdd(rep, MARK_INFO, "%s", sniffNote());
-  if (listened < SWEEP_MS)
+  if (listened < SWEEP_MS && SNIFF_POSSIBLE)
     reportAdd(rep, MARK_INFO, "Listening on every 2.4 GHz channel: %lu of %lu s. Stay in the room.",
               (unsigned long)(listened / 1000), (unsigned long)(SWEEP_MS / 1000));
 
@@ -160,7 +160,7 @@ void build(uint32_t now) {
       logOnce(MARK_WARN, aps[i].bssid, "WiFi named like a camera's hotspot nearby: \"%s\" (%s).", aps[i].ssid, mac);
     }
   }
-  if (!suspects && listened >= SWEEP_MS)
+  if (!suspects && listened >= SWEEP_MS && SNIFF_POSSIBLE)  // the PC version hears nothing: no all-clear
     reportAdd(rep, MARK_OK, "No camera signs on 2.4 GHz: %d device%s sending (%lu data frames), %d access point%s heard.",
               senders, senders == 1 ? "" : "s", (unsigned long)sniffDataFrames(), apCount, apCount == 1 ? "" : "s");
   if (!CAMERA_OUIS[0].maker) reportAdd(rep, MARK_INFO, "Camera-maker check not set up yet (no list of makers' addresses).");
@@ -175,6 +175,7 @@ void draw() {
   uint16_t color = TFT_GREEN;
   if (rep.bad) snprintf(right, sizeof right, "%d likely", rep.bad), color = TFT_RED;
   else if (rep.warn) snprintf(right, sizeof right, "%d to check", rep.warn), color = TFT_ORANGE;
+  else if (!SNIFF_POSSIBLE) snprintf(right, sizeof right, "needs the board");
   else snprintf(right, sizeof right, "%s", millis() - startMs < SWEEP_MS ? "listening" : "none seen");
   reportDraw(rep, "Hidden cameras", right, color, "pick & track", rep.count > 8 ? "scroll, hold: restart" : "hold: restart");
 }
@@ -286,7 +287,8 @@ void enter() {
   view = V_REPORT;
   loggedBad = loggedWarn = -1;
   restart(millis());
-  Serial.println("[screen] Hidden cameras: listening on channels 1-13 (receive only)");
+  Serial.println(SNIFF_POSSIBLE ? "[screen] Hidden cameras: listening on channels 1-13 (receive only)"
+                                : "[screen] Hidden cameras: needs the board (the PC version can't listen to raw WiFi)");
 }
 
 void leave() {

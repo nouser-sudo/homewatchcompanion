@@ -82,7 +82,12 @@ bool pcTzKnown = false;
 long pcTzSeconds = 0;
 }  // namespace
 // The PC's own time zone wins: it already follows daylight saving.
+#ifdef HOMEWATCH_PC
+long pcWindowsTzSeconds();  // pc/src/arduino_pc.cpp: the PC version runs on that PC
+long tzOffsetSeconds() { return pcTzKnown ? pcTzSeconds : pcWindowsTzSeconds(); }
+#else
 long tzOffsetSeconds() { return pcTzKnown ? pcTzSeconds : settings.tzHalfHours * 1800L + (settings.dst ? 3600 : 0); }
+#endif
 void setPcTimeZone(long offsetSeconds) {
   pcTzSeconds = offsetSeconds;
   pcTzKnown = true;

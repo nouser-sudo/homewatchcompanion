@@ -3,6 +3,9 @@
 #include <esp_wifi.h>
 #include <algorithm>
 #include "display.h"  // printableCopy
+#ifdef HOMEWATCH_PC
+#include "wifi_pc.h"  // wifiPcBeaconSecurity
+#endif
 
 namespace {
 
@@ -349,6 +352,9 @@ void sniffWatchBeacons(const uint8_t (*bssids)[6], int n) {
 }
 
 bool sniffBeaconSecurity(const uint8_t bssid[6], BeaconSecurity &out) {
+#ifdef HOMEWATCH_PC
+  return wifiPcBeaconSecurity(bssid, out);  // Windows passes each beacon's elements on with its scans
+#endif
   for (int k = 0; k < beaconSecN; k++)
     if (!memcmp(beaconSec[k].bssid, bssid, 6)) {
       out = beaconSec[k];
@@ -385,7 +391,7 @@ void sniffRelease() {
 
 void sniffLockChannel(uint8_t ch) { lockCh = ch <= 13 ? ch : 0; }
 uint8_t sniffChannel() { return on ? curCh : 0; }
-bool sniffBusy() { return holders > 0 || on; }
+bool sniffBusy() { return (SNIFF_POSSIBLE && holders > 0) || on; }  // the PC never takes the radio
 bool sniffHopping() { return on && !lockCh && WiFi.status() != WL_CONNECTED; }
 const char *sniffNote() { return note; }
 uint32_t sniffProbeFrames() { return probeFrames; }
@@ -393,6 +399,10 @@ uint32_t sniffDropped() { return dropped; }
 uint32_t sniffFramesSeen() { return framesSeen; }
 
 void sniffService(uint32_t now) {
+#ifdef HOMEWATCH_PC
+  note = holders > 0 ? SNIFF_PC_NOTE : "";
+  return;
+#endif
   if (holders > 0 && !on) {
     if (!allocate()) {
       note = "out of memory";

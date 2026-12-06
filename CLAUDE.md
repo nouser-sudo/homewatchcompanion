@@ -22,6 +22,15 @@ before changing anything. `SETUP.md` is the checklist for a new PC.
   stay apart. Ask before merging.
 
 
+## The PC version (pc\, private)
+`pc\build.ps1` builds the firmware for Windows (`pc\README.md`); it's also a
+fast compile check before flashing. Firmware changes for it stay behind
+`#ifdef HOMEWATCH_PC` (or `SNIFF_POSSIBLE`) so the board is unchanged. It
+scans WiFi for real (2.4/5/6 GHz); pages that need raw WiFi listening must say
+"needs the board" there, never show an all-clear. Ordinary scans are fine
+anywhere; tools that act on a network stay in "Active scans" (owner,
+2026-12-05). `pc\` is in publish.ps1's private paths.
+
 ## Working on it
 - Pinned toolchain: ESP32 Arduino core 2.0.14, TFT_eSPI 2.5.43 with Setup206,
   ArduinoJson 7.4.3, arduino-cli. A full rebuild after a widely included

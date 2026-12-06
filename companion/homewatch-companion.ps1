@@ -93,6 +93,7 @@ $EventsPath   = Join-Path $DataDir 'claude-events.jsonl'
 $StopPath     = Join-Path $DataDir 'stop-request'
 $LogPath      = Join-Path $DataDir 'companion.log'
 $BoardLogPath = Join-Path $DataDir 'board.log'
+$PcLogPath    = Join-Path $DataDir 'pc-version.log'   # what the PC version (homewatch-pc.exe) prints, when it's the one connected
 $SessionsDir  = Join-Path $env:USERPROFILE '.claude\sessions'   # Claude Code: one <pid>.json per running session
 $PeersPath    = Join-Path $DataDir 'peers.txt'                  # your other PCs over WireGuard, one address per line
 $PeerPort     = 47811                                           # UDP, companion to companion
@@ -109,7 +110,7 @@ $Due     = @{ sys = 0L; search = 0L; gpu = 0L; top = 0L; bat = 0L; nets = 0L; ti
 $Titles  = @{}   # session id (first 6 characters) -> title
 $TitleFileSeen = @{}   # status file path -> last write time we already read
 $S = @{                                                      # all mutable state
-  port = $null; portName = $null; portKey = $null; boardPort = $null; boardSince = 0L; nextWmi = 0L; huntUntil = 0L; primed = $false; boardBuf = ''
+  port = $null; portName = $null; link = $null; pcPipe = $null; portKey = $null; boardPort = $null; boardSince = 0L; nextWmi = 0L; huntUntil = 0L; primed = $false; boardBuf = ''; busyPort = $null
   evOffset = 0L
   cpuPc = $null; cpuProc = $null; diskPc = $null; ci = $null
   gpuEngCat = $null; gpuMemCat = $null; gpuPrev = $null; gpu = $null; vramUsed = $null; vramTotal = $null; gname = $null
@@ -361,6 +362,93 @@ function Read-NewEvents([switch]$Initial) {
   } catch { Write-HwLog "Reading claude-events.jsonl: $($_.Exception.Message)" -Key 'events' }
 }
 
+# ------------------------------------------------------------------ the PC version's link
+# The PC version of the firmware (pc\, homewatch-pc.exe) connects to this local
+# pipe instead of a USB port. HwPipeLink offers the few SerialPort members the
+# board code uses (Write, BytesToRead, ReadExisting, DiscardOutBuffer, BaseStream,
+# Dispose), so the rest of the companion treats it as a board. Only this PC
+# (this Windows user) can connect: other users and the network are refused.
+$PcPipeName = 'homewatch-pc'
+$HwPipeOk = $false
+try {
+  Add-Type -ErrorAction Stop -TypeDefinition @'
+using System; using System.IO; using System.IO.Pipes; using System.Text; using System.Threading;
+using System.Security.AccessControl; using System.Security.Principal;
+public sealed class HwPipeLink : IDisposable {
+  readonly NamedPipeServerStream pipe;
+  readonly object gate = new object();
+  readonly MemoryStream inbuf = new MemoryStream();
+  readonly Decoder utf8 = new UTF8Encoding(false).GetDecoder();
+  volatile bool connected, closed;
+  public HwPipeLink(string name) {
+    var ps = new PipeSecurity();
+    ps.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.ReadWrite, AccessControlType.Allow));
+    ps.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
+    pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536, ps);
+    pipe.BeginWaitForConnection(OnConnect, null);
+  }
+  void OnConnect(IAsyncResult ar) {
+    try { pipe.EndWaitForConnection(ar); } catch { closed = true; return; }
+    connected = true;
+    var t = new Thread(ReadLoop); t.IsBackground = true; t.Start();
+  }
+  void ReadLoop() {
+    var b = new byte[8192];
+    // Over 4 MB unread means the companion's loop has stalled: drop the link
+    // (the PC version reconnects) rather than grow without limit.
+    try {
+      int n;
+      while ((n = pipe.Read(b, 0, b.Length)) > 0) {
+        lock (gate) { if (inbuf.Length > 4 * 1024 * 1024) break; inbuf.Write(b, 0, n); }
+      }
+    } catch { }
+    closed = true;
+  }
+  public bool IsConnected { get { return connected && !closed; } }
+  public bool IsClosed { get { return closed; } }
+  public int BytesToRead { get { lock (gate) return (int)inbuf.Length; } }  // the companion checks IsClosed itself
+  public string ReadExisting() {
+    byte[] d;
+    lock (gate) { d = inbuf.ToArray(); inbuf.SetLength(0); }
+    var c = new char[utf8.GetCharCount(d, 0, d.Length, false)];
+    utf8.GetChars(d, 0, d.Length, c, 0, false);
+    return new string(c);
+  }
+  public void Write(byte[] b, int off, int n) {
+    if (!IsConnected) throw new IOException("the PC version isn't connected");
+    // At most 1 s: a PC version that stops reading must never freeze the companion's loop.
+    bool done;
+    try { done = pipe.WriteAsync(b, off, n).Wait(1000); }
+    catch (Exception e) { closed = true; throw new IOException("the PC version's link failed: " + e.Message); }
+    if (!done) { closed = true; throw new IOException("the PC version stopped reading for 1 s"); }
+  }
+  public void DiscardOutBuffer() { }
+  public Stream BaseStream { get { return pipe; } }
+  public void Dispose() { closed = true; try { pipe.Dispose(); } catch { } }
+}
+'@
+  $HwPipeOk = $true
+} catch { Write-HwLog "The PC version's link is unavailable: $($_.Exception.Message)" -Key 'pipe' }
+
+# Called while no board is connected: keeps one pipe waiting, and takes the PC
+# version as "the board" once it connects. A real board found first wins.
+function Connect-PcVersion {
+  if (-not $HwPipeOk -or $DryRun) { return }
+  $p = $S.pcPipe
+  if ($p -and $p.IsClosed) { try { $p.Dispose() } catch {}; $p = $null; $S.pcPipe = $null }
+  if (-not $p) {
+    try { $S.pcPipe = New-Object HwPipeLink $PcPipeName }
+    catch { Write-HwLog "Can't open the PC version's pipe: $($_.Exception.Message)" -Key 'pipe-open'; return }
+    return
+  }
+  if (-not $p.IsConnected) { return }
+  $S.pcPipe = $null
+  $S.port = $p; $S.portName = 'the PC version'; $S.link = 'pc'; $S.boardBuf = ''
+  Write-HwLog 'Connected to the PC version (homewatch-pc.exe) over its local pipe.' -Always
+  Send-Hello
+  $Due.sys = 0L
+}
+
 # ------------------------------------------------------------------ the board's serial port
 function Find-BoardPort {
   # Listing port names is cheap; the WMI lookup (~0.1-0.4 s) only runs when that list changes,
@@ -370,6 +458,7 @@ function Find-BoardPort {
   $names = @([IO.Ports.SerialPort]::GetPortNames() | Sort-Object -Unique)
   $key = $names -join ','
   if ($key -ne $S.portKey -or (Get-Ms) -ge $S.nextWmi -or (Get-Ms) -lt $S.huntUntil) {
+    if ($key -ne $S.portKey) { $S.busyPort = $null }   # the ports changed: a busy board may be free now
     $S.portKey = $key
     $S.nextWmi = (Get-Ms) + 60000
     $prev = $S.boardPort
@@ -433,9 +522,11 @@ function Connect-Board {
   } catch {
     if ($sp) { try { $sp.Dispose() } catch {} }
     Write-HwLog "Board found on $name but the port can't be opened (in use?): $($_.Exception.Message)" -Key "open-$name"
+    $S.busyPort = $name   # held by something else: it doesn't push the PC version off (until it opens or the ports change)
     return
   }
-  $S.port = $sp; $S.portName = $name; $S.boardBuf = ''
+  $S.busyPort = $null
+  $S.port = $sp; $S.portName = $name; $S.link = 'board'; $S.boardBuf = ''
   Write-HwLog "Connected to the board on $name." -Always
   Send-Hello
   $Due.sys = 0L
@@ -449,6 +540,9 @@ function Close-Board([string]$Why) {
   try { $sp.BaseStream.Dispose() } catch {}
   try { $sp.Dispose() } catch {}
   Write-HwLog "Disconnected from $($S.portName): $Why" -Always   # every time: a repeat hidden by the 10-minute rule looked like "never reconnected"
+  $wasPc = $S.link -eq 'pc'
+  $S.link = $null
+  if ($wasPc) { $Due.search = (Get-Ms) + 1000; return }   # the board's own state is untouched: a board here isn't reset for it
   $S.portKey = $null                  # look the board up again
   $S.boardPort = $null                # so a board found again counts as new and gets its boot time
   $Due.search = (Get-Ms) + 3000
@@ -470,14 +564,19 @@ function Read-Board {
   while (($i = $S.boardBuf.IndexOf("`n")) -ge 0) {
     $line = $S.boardBuf.Substring(0, $i).TrimEnd("`r")
     $S.boardBuf = $S.boardBuf.Substring($i + 1)
-    if ($line.StartsWith('@bak')) { $backups.Add($line); continue }   # the board's backup: kept, not logged
+    if ($line.StartsWith('@bak')) {   # the board's backup: kept, not logged
+      # Keep this guard: the PC version keeps its own flash on disk and says "fresh":1 in its
+      # @bakhello, so without it the board's backup would be offered to (and restored into) it.
+      if ($S.link -ne 'pc') { $backups.Add($line) }
+      continue
+    }
     $null = $out.Append($stamp).Append(' ').Append($line).Append("`r`n")
     if ($line.StartsWith('@req ')) { $requests.Add($line) }   # what the board asks for (see Invoke-BoardRequest)
   }
   foreach ($b in $backups) { Receive-Backup $b }
   foreach ($r in $requests) { Invoke-BoardRequest $r }
   if ($S.boardBuf.Length -gt 2000) { $null = $out.Append($stamp).Append(' ').Append($S.boardBuf).Append("`r`n"); $S.boardBuf = '' }
-  if ($out.Length -gt 0) { Add-CappedText $BoardLogPath $out.ToString() 1048576 }
+  if ($out.Length -gt 0) { Add-CappedText $(if ($S.link -eq 'pc') { $PcLogPath } else { $BoardLogPath }) $out.ToString() 1048576 }
 }
 
 # ------------------------------------------------------------------ stats
@@ -3222,6 +3321,8 @@ function Get-PcWatchItems($r) {
     $out.tasks = New-Object Collections.Generic.List[object]
     foreach ($x in @($r.tasks)) {
       $own = $x[0] -like '\Microsoft\Windows\*' -and (-not $x[2] -or (Test-InWindows $x[2]))
+      # Windows' tips and notification tasks: no program, recreated under new numbered names every few hours.
+      if ($x[0] -like '\SoftLanding\*' -and -not $x[2]) { $own = $true }
       $exe = if ($x[2]) { Limit-Text (Get-ExeName $x[2]) 28 } else { 'a Windows component' }
       & $add 'tasks' "task:$($x[0])" $(if ($own) { 0 } else { 2 }) "a scheduled task: $(Limit-Text $x[1] 34), runs $exe. Installed something? Accept it; otherwise look it up."
     }
@@ -3282,7 +3383,9 @@ function Update-PcWatchJobs([long]$now) {
     if (Get-Event -SourceIdentifier 'hwDevChange' -ErrorAction Ignore) {
       Remove-Event -SourceIdentifier 'hwDevChange' -ErrorAction Ignore
       if ($Due.pcw -gt $now + 1500) { $Due.pcw = $now + 1500 }
-      if (-not $S.port) { $S.huntUntil = $now + 10000; $Due.search = $now }   # maybe the board: look for it now
+      if (-not $S.port -or $S.link -eq 'pc') {   # maybe the board: look for it now (it takes over from the PC version)
+        $S.huntUntil = $now + 10000; $Due.search = $now; $S.busyPort = $null
+      }
     }
   }
   $res = Receive-Bg 'pcw' 120000
@@ -3987,10 +4090,25 @@ try {
           $waiting = 0
           try { $waiting = $S.port.BytesToRead } catch { Close-Board "read failed: $($_.Exception.Message)" }
           if ($waiting -gt 0) { Read-Board }
+          if ($S.link -eq 'pc' -and $S.port -and $S.port.IsClosed -and $S.port.BytesToRead -eq 0) { Close-Board 'the PC version closed the link' }
+          # A board plugged in takes over from the PC version (the cheap port check; WMI only on changes).
+          if ($S.link -eq 'pc' -and $S.port -and $now -ge $Due.search) {
+            $Due.search = $now + $(if ($now -lt $S.huntUntil) { 500 } else { 3000 })
+            $found = Find-BoardPort
+            if ($found -and $found -ne $S.busyPort) {
+              Close-Board 'a board was plugged in: it takes over'
+              Connect-Board
+            }
+          }
         } elseif ($now -ge $Due.search) {
           $Due.search = $now + $(if ($now -lt $S.huntUntil -or $S.boardPort) { 500 } else { 3000 })
           Connect-Board
+          # Not while a board just found is being primed: it gets the link next.
+          $boardJustFound = $S.boardPort -and ((Get-Ms) - $S.boardSince) -lt 10000
+          if (-not $S.port -and -not $boardJustFound) { Connect-PcVersion }
         }
+        # With the board connected, no pipe waits: a PC version would connect to a pipe nobody serves.
+        if ($S.port -and $S.link -ne 'pc' -and $S.pcPipe) { try { $S.pcPipe.Dispose() } catch {}; $S.pcPipe = $null }
       }
       $evInfo.Refresh()
       if ($evInfo.Exists) { if ($evInfo.Length -ne $S.evOffset) { Read-NewEvents } } else { $S.evOffset = 0L }
@@ -4031,6 +4149,7 @@ try {
   }
 } finally {
   Close-Board 'companion stopping'
+  if ($S.pcPipe) { try { $S.pcPipe.Dispose() } catch {} }
   Stop-NvSmi
   if ($BgPool) { try { $BgPool.Close(); $BgPool.Dispose() } catch {} }
   $InetCfg.stop = $true

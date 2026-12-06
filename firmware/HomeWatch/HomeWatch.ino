@@ -20,7 +20,7 @@
 #include "settings.h"
 #include "hostlink.h"
 #include "seclog.h"
-#include "security_pages.h"  // secLogOpenAway
+#include "security_pages.h"
 #include "pack.h"            // the setup pack ("pack" commands)
 #include "tools.h"           // timersSave / timersRestore, usbHostActive
 #include <Preferences.h>     // the "resume" record (a plug-in restart with a battery)
@@ -123,17 +123,10 @@ static const char *resetText(esp_reset_reason_t r) {
 }
 
 static bool asleep = false;
-static uint32_t lastActivityMs = 0, sleptAtMs = 0;
-
-// "While you were away": warnings or problems in the Security log you haven't
-// seen yet, after the screen was off for a minute or more (or since a restart).
-static void maybeShowAway() {
-  if (secLogUnread(true) > 0 && !(currentPage()->flags & PAGE_GAME)) secLogOpenAway();
-}
+static uint32_t lastActivityMs = 0, startedMs = 0;
 
 static void sleepScreen() {
   asleep = true;
-  sleptAtMs = millis();
   currentPage()->leave();  // stops scanning and fetching while the screen is off
   setBacklightLevel(0);
   Serial.println("[ui] screen off (idle); any button wakes it");
@@ -149,7 +142,9 @@ static void wakeScreen(bool byYou = true) {
   setBacklightLevel(shownBrightness());
   Serial.println("[ui] screen on");
   currentPage()->enter();
-  if (byYou && millis() - sleptAtMs >= 60000) maybeShowAway();
+  // Unseen warnings no longer pop up here: the menu's Security heading shows
+  // a badge until the Security log is opened (the owner, 2026-12-06).
+  (void)byYou;
 }
 
 void alertOpen(const Page *p) {
@@ -249,7 +244,7 @@ void setup() {
     secLogAdd(4, "board", 0, "The board restarted: its power dipped (cable, USB port or battery).");
   if (staleBytes) Serial.printf("[boot] dropped %u bytes of USB input that arrived while booting\n", (unsigned)staleBytes);
   logMemory("boot");
-  lastActivityMs = millis();
+  lastActivityMs = startedMs = millis();
   if (why == ESP_RST_UNKNOWN && resumeAfterUsbRestart()) return;  // a restart over USB (a PC's first open): carry on
   if (settings.startPage == 0) goHome();
   else if (settings.mainPages & (1 << (settings.startPage - 1))) openPage(MAIN_PAGES[settings.startPage - 1]);
@@ -274,12 +269,16 @@ void loop() {
     return;
   }
   if (in.pressed || in.upperHeld || in.lowerHeld) lastActivityMs = now;
-  // 20 s after starting (the companion has resent its recent events by then):
-  // anything you haven't seen since before the restart.
-  static bool bootAwayDone = false;
-  if (!bootAwayDone && now > 20000) {
-    bootAwayDone = true;
-    if (now - lastActivityMs > 5000) maybeShowAway();
+  // Starting on WiFi (the default): when the PC companion answers within 30 s
+  // of start-up, the PC dashboard takes over, unless you've pressed a button.
+  static bool startPcDone = false;
+  if (!startPcDone) {
+    if (now > 30000 || lastActivityMs > startedMs || currentPage() != MAIN_PAGES[0]) startPcDone = true;
+    else if (hostLinkAlive(now)) {
+      startPcDone = true;
+      Serial.println("[ui] the PC companion is here: PC dashboard");
+      openPage(&pcPage);
+    }
   }
   const Page *p = currentPage();
   uint32_t timeout = screenTimeoutMs();

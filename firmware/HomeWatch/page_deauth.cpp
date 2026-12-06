@@ -60,7 +60,8 @@ void draw(uint32_t now) {
   frame.fillSprite(TFT_BLACK);
   char right[24];
   uint8_t ch = sniffChannel();
-  if (!ch) snprintf(right, sizeof right, "starting");
+  if (!SNIFF_POSSIBLE) snprintf(right, sizeof right, "PC version");
+  else if (!ch) snprintf(right, sizeof right, "starting");
   else if (sniffHopping()) snprintf(right, sizeof right, "hopping, ch %d", ch);
   else snprintf(right, sizeof right, "ch %d only", ch);
   bool alarm = level == 3 || btSpamAttack();
@@ -72,16 +73,17 @@ void draw(uint32_t now) {
                 : level == 2 ? TFT_ORANGE
                 : level == 1 ? TFT_GREENYELLOW
                              : TFT_GREEN;
+  if (!SNIFF_POSSIBLE) bg = TFT_DARKGREY;  // the PC version hears none: never a green "quiet"
   frame.fillRoundRect(4, 20, SCREEN_W - 8, 20, 5, bg);
   frame.setTextFont(2);
   frame.setTextColor(level == 3 ? TFT_WHITE : TFT_BLACK);
   frame.setTextDatum(ML_DATUM);
   char t[64];
-  snprintf(t, sizeof t, "WiFi disconnects: %s", WORD[max(level, 0)]);
+  snprintf(t, sizeof t, "WiFi disconnects: %s", SNIFF_POSSIBLE ? WORD[max(level, 0)] : "not heard on a PC");
   frame.drawString(t, 10, 30);
   frame.setTextDatum(MR_DATUM);
   snprintf(t, sizeof t, "%lu in a minute", (unsigned long)st.lastMinute);
-  frame.drawString(t, SCREEN_W - 10, 30);
+  if (SNIFF_POSSIBLE) frame.drawString(t, SCREEN_W - 10, 30);
   frame.setTextDatum(TL_DATUM);
 
   // Frames per second over the last minute, oldest on the left.
@@ -183,7 +185,9 @@ void tick(uint32_t now, const Input &in) {
   sniffDeauth(st);
   int lv = assess(st);
   if (lv != level || (st.total != loggedTotal && now - lastLogMs > 5000)) {
-    if (lv != level) Serial.printf("[screen] Attack watch: WiFi %s\n", lv == 3 ? "FLOOD" : lv == 2 ? "suspicious" : lv == 1 ? "a few" : "quiet");
+    if (lv != level)
+      Serial.printf("[screen] Attack watch: WiFi %s\n", !SNIFF_POSSIBLE ? "not heard (the PC version can't listen: needs the board)"
+                                                      : lv == 3 ? "FLOOD" : lv == 2 ? "suspicious" : lv == 1 ? "a few" : "quiet");
     if (lv == 3 && level != 3)
       secLogAdd(3, "deauth", 0, "Deauth flood: %lu disconnect frames in a minute%s, latest on channel %d. Someone may be knocking devices off WiFi.",
                 (unsigned long)st.lastMinute, st.broadcast ? ", some aimed at every device" : "",

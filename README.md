@@ -60,8 +60,10 @@ clocks and games. Comes with a PowerShell companion for Windows.
    powershell -ExecutionPolicy Bypass -File companion\install-companion.ps1
    ```
 
-Buttons: the top one goes to the next page (hold it for the home menu), the
-bottom one does the page's own thing. See [Buttons](#buttons).
+It starts on the WiFi page, or on the PC dashboard when the PC companion
+answers within 30 s of starting (unless you press a button first; another
+start page in Settings turns this off). Buttons: the top one goes to the next
+page (hold it for the home menu), the bottom one does the page's own thing. See [Buttons](#buttons).
 
 ## Privacy and safety
 
@@ -112,7 +114,7 @@ screen in Settings; the buttons swap jobs to match).
 |---|---|---|
 | Main pages (WiFi, Bluetooth, Radar, PC, Claude, iPhone) | tap: next main page | the page's own action (scroll, next view, filter) |
 | Anywhere except games | **hold ~1 s: home menu** | |
-| Home menu | tap: open, hold: back | tap: next, hold: previous (keep holding: on up, one by one; past the top it carries on from the bottom). A hold survives the button letting go for under 0.25 s, so a wobbly press doesn't turn into taps |
+| Home menu | tap: open the section (its apps show under it and the section stays picked; one section at a time) or the app; hold: close the section, or back | tap: next, hold: previous (keep holding: on up, one by one; past the top it carries on from the bottom). A hold survives the button letting go for under 0.25 s, so a wobbly press doesn't turn into taps |
 | Settings | tap: change the value | tap: next row, hold: change back (keep holding: on down, for brightness, time zone and other ranges) |
 | Games | move up | move down |
 | Games | **hold both for 1 s: quit** | |
@@ -125,7 +127,7 @@ wakes it.
 
 ## Everything on it
 
-The home menu lists them in this order, Games first.
+The home menu opens with every section collapsed (the section of the page you came from is picked); opening one lists its apps under it. They come in this order, Games first. A red badge on Security (and on Security log inside it) counts the warnings and problems you haven't seen yet; opening the Security log clears it.
 
 | Section | App | What it does | Buttons |
 |---|---|---|---|
@@ -152,7 +154,7 @@ The home menu lists them in this order, Games first.
 | Scanners | **Channel planner** | how crowded each 2.4 GHz channel is; recommends 1, 6 or 11 | ▼ arches / bars |
 | Scanners | **Tracker detector** | AirTag-style Find My items away from their owner, Tile, SmartTag, Google tags; flags any near you 10+ min | ▼ scroll, hold ▼ back up (keep holding: one by one) |
 | Scanners | **Device history** | WiFi/BLE counts since the board started: every minute while this page or another scanner page is open, every 5 minutes in the background (a short ~8 s passive listen; skipped while Deauth/Leak watch or clock sync needs the radio). Kept in PSRAM until a restart (~11 days of minutes, ~2 months of 5-minute samples). Note: once Bluetooth has started it keeps ~60 KB of internal RAM | ▼ range: 1 h / 6 h / 24 h / 7 days |
-| Security | **Security log** | everything worth knowing later, newest first, kept in the board's flash (survives restarts and unplugging; the last 300). From the companion: new devices on your network, router / DNS / IPv6 router changes, internet outages, what appeared on the PC. From the board: deauth floods, trackers near you 10+ min, evil twins, fake hotspots, hidden-camera signs, restarts after a crash. Entries you haven't seen say NEW. **While you were away**: when the screen comes back on after a minute or more (or 20 s after a restart) with warnings or problems you haven't seen, it opens by itself | ▼ scroll, hold ▼ only warnings and problems / everything |
+| Security | **Security log** | everything worth knowing later, newest first, kept in the board's flash (survives restarts and unplugging; the last 300). From the companion: new devices on your network, router / DNS / IPv6 router changes, internet outages, what appeared on the PC. From the board: deauth floods, trackers near you 10+ min, evil twins, fake hotspots, hidden-camera signs, restarts after a crash. Entries you haven't seen say NEW. Unseen warnings and problems put a red badge on Security in the home menu (nothing pops up by itself) | ▼ scroll, hold ▼ only warnings and problems / everything |
 | Security | **My network** | your WiFi as it broadcasts itself: WPA3/WPA2/WPA/WEP/open, cipher (TKIP flagged), WPS (flagged). Frame protection from its beacons (a 1.5 s listen on its channel every 30 s, receive only): PMF / 802.11w required, optional, or off (off = the fake disconnect frames Attack watch looks for work), and WPA2/WPA3 mixed "transition" mode. Evil twins: access points using your network's name that you haven't trusted, above all with weaker security or none. Lookalike names (Home vs H0me). Your network = WIFI_SSID in the config, and the PC's network | ▼ scroll, hold ▼ trust the access points seen now |
 | Security | **Attack watch** | the two flood attacks on one screen, listen-only (the screen stays on). The one radio takes turns: WiFi alone 6 s, then Bluetooth too 4 s (Bluetooth scanning would leave WiFi nearly deaf). **WiFi**: disconnect frames (deauth/disassoc) in the air; a flood, especially aimed at everyone, is an attack (hopping channels 1-13, or only your network's). **Bluetooth**: gadgets like the Flipper Zero flood phones and PCs with fake "pair with me" pop-ups (AirPods, set up your iPhone, Android Fast Pair, Samsung, Windows Swift Pair), each from a new made-up address: new pop-up devices per kind in the last 10 s, a 1-minute graph; 15+ of one kind in 10 s = an attack. Bluetooth spam is also watched in the background whenever the Bluetooth scanner runs (Bluetooth, Radar, Finder, Trackers, Device history's listens): an attack goes to the Security log and opens this page | ▼ all channels / your network's channel |
 | Security | **Leak watch** | what nearby devices give away without being asked, listen-only, two views. **WiFi**: network names devices call out for (where they've been; a fake access point can answer to them), real vs made-up addresses; devices naming your network first. Made-up addresses asking for the same names share a row (usually one phone changing its address). **Bluetooth**: devices broadcasting a personal name ("Sam's AirPods", orange) or a name with a fixed address (yellow: the same address every day, so it can be followed from place to place; phones change theirs every few minutes). "All" adds fixed addresses without a name and names with changing addresses. Good for checking your own gadgets: rename them or turn off "discoverable". Each switch starts listening afresh (the radio does one at a time) | ▲ WiFi / Bluetooth, ▼ scroll, hold ▼ only leaks / all |

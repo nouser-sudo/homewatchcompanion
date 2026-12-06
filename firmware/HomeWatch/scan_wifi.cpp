@@ -3,6 +3,9 @@
 #include <algorithm>
 #include "settings.h"
 #include "sniff.h"
+#ifdef HOMEWATCH_PC
+#include "wifi_pc.h"  // wifiPcAgeMs
+#endif
 
 namespace {
 
@@ -46,7 +49,17 @@ void merge(int n, uint32_t now) {
     strlcpy(table[k].ssid, WiFi.SSID(i).c_str(), sizeof table[k].ssid);
     table[k].rssi = WiFi.RSSI(i);
     table[k].channel = WiFi.channel(i);
+#ifdef HOMEWATCH_PC
+    // Windows says how long ago it heard each one; the first sweep also lists older ones.
+    table[k].band = WiFi.band(i);
+    table[k].centerCh = wifiPcCenterChannel(i);
+    table[k].widthMhz = wifiPcWidthMhz(i);
+    uint32_t age = wifiPcAgeMs(i);
+    table[k].lastSeenMs = age <= 3000 ? now : now - age;
+#else
+    table[k].band = 2;
     table[k].lastSeenMs = now;
+#endif
     const auto *rec = (const wifi_ap_record_t *)WiFi.getScanInfoByIndex(i);
     if (rec) {
       table[k].auth = rec->authmode;
@@ -67,9 +80,19 @@ void merge(int n, uint32_t now) {
 void wifiScanAcquire() { users++; }
 void wifiScanRelease() {
   if (users > 0) users--;
-  if (!users) focus = 0;
+  if (!users) {
+    focus = 0;
+#ifdef HOMEWATCH_PC
+    wifiPcFastScans(false);
+#endif
+  }
 }
-void wifiScanFocus(uint8_t channel) { focus = channel <= 14 ? channel : 0; }
+void wifiScanFocus(uint8_t channel) {
+#ifdef HOMEWATCH_PC
+  wifiPcFastScans(channel != 0);  // Windows can't listen on one channel: it scans more often instead
+#endif
+  focus = channel <= 14 ? channel : 0;
+}
 bool wifiScanRunning() { return users > 0; }
 void wifiScanPause(bool pause) { paused = pause; }
 bool wifiScanPaused() { return paused; }
@@ -118,6 +141,11 @@ const char *wifiAuthName(uint8_t a) {
 const char *wifiCipherName(uint8_t c) {
   static const char *N[] = {"none", "WEP40", "WEP104", "TKIP", "CCMP", "TKIP+CCMP", "CMAC", "SMS4", "GCMP", "GCMP-256"};
   return c < sizeof N / sizeof N[0] ? N[c] : "?";
+}
+
+void wifiChannelLabel(char *out, size_t n, const ApInfo &a) {
+  if (a.band == 6) snprintf(out, n, "6G %d", a.channel);
+  else snprintf(out, n, "ch %d", a.channel);
 }
 
 bool wifiScanFind(const uint8_t bssid[6], ApInfo &out) {

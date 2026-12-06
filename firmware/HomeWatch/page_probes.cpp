@@ -244,7 +244,9 @@ void draw(uint32_t now) {
   frame.setTextFont(2);
   if (!shownCount) {
     frame.setTextColor(TFT_LIGHTGREY);
-    frame.drawString(count ? "Only nameless probes so far (good: no names leaked)." : "Listening... The board only listens.", 6, 40);
+    frame.drawString(count            ? "Only nameless probes so far (good: no names leaked)."
+                     : SNIFF_POSSIBLE ? "Listening... The board only listens."
+                                      : "Leak watch needs the board.", 6, 40);
     frame.setTextColor(TFT_DARKGREY);
     if (sniffNote()[0]) frame.drawString(sniffNote(), 6, 60);
     else if (count && namedOnly) frame.drawString("Hold the lower button to list those too.", 6, 60);
@@ -308,8 +310,9 @@ void tick(uint32_t now, const Input &in) {
   if (rowCount != loggedRows && now - lastLogMs > 5000) {
     loggedRows = rowCount;
     lastLogMs = now;
-    Serial.printf("[leaks] WiFi: %d addresses in %d rows, %lu probes, %lu dropped\n", count, rowCount,
-                  (unsigned long)sniffProbeFrames(), (unsigned long)sniffDropped());
+    if (!SNIFF_POSSIBLE) Serial.println("[leaks] WiFi: not heard (the PC version can't listen: needs the board)");
+    else Serial.printf("[leaks] WiFi: %d addresses in %d rows, %lu probes, %lu dropped\n", count, rowCount,
+                       (unsigned long)sniffProbeFrames(), (unsigned long)sniffDropped());
     for (int i = 0; i < shownCount; i++) {
       const Row &w = rows[shown[i]];
       const ProbeDevice &d = devs[w.rep];

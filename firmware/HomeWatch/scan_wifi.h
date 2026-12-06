@@ -7,13 +7,21 @@
 
 #include <Arduino.h>
 
+#ifdef HOMEWATCH_PC
+constexpr int WIFI_MAX_APS = 256;  // the PC version hears three bands
+#else
 constexpr int WIFI_MAX_APS = 64;
+#endif
 
 struct ApInfo {
   char ssid[33];  // "" for hidden networks
   uint8_t bssid[6];
   int8_t rssi;
   uint8_t channel;
+  uint8_t band;   // 2 = 2.4 GHz (all the board hears), 5 or 6 (the PC version)
+#ifdef HOMEWATCH_PC
+  uint8_t centerCh, widthMhz;  // what it really covers: 20/40/80/160 MHz around centerCh (from its beacon)
+#endif
   uint32_t firstSeenMs, lastSeenMs;
   // Security, from the beacon (what the access point announces to everyone):
   uint8_t auth;             // wifi_auth_mode_t: open, WEP, WPA, WPA2, WPA/WPA2, WPA2-Enterprise, WPA3, WPA2/WPA3, WAPI
@@ -23,6 +31,8 @@ struct ApInfo {
 // Short names for the fields above, e.g. "WPA2", "CCMP".
 const char *wifiAuthName(uint8_t auth);
 const char *wifiCipherName(uint8_t cipher);
+// "ch 6", "ch 36"; 6 GHz channels, whose numbers overlap 2.4 GHz's, as "6G 37".
+void wifiChannelLabel(char *out, size_t n, const ApInfo &a);
 
 void wifiScanAcquire();
 void wifiScanRelease();

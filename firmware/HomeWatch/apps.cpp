@@ -20,7 +20,7 @@
 // Add a page here and it appears in the home menu under its section; the
 // sections show in the order they first appear here.
 const AppEntry APPS[] = {
-    {"Games", &petPage},  // Games first, Sprig first among them
+    {"Games", &petPage},  // Games first (the owner, 2026-12-06), Sprig first among them
     {"Games", &safariPage},   // Radio safari: hold its page open while you walk around
     {"Games", &berriesPage},  // Sprig's berry catch: feeds the real Sprig
     {"Games", &paddlePage},
@@ -42,7 +42,7 @@ const AppEntry APPS[] = {
     {"Scanners", &channelsPage},
     {"Scanners", &trackersPage},
     {"Scanners", &historyPage},
-    {"Security", &secLogPage},      // what happened, kept in flash; opens by itself "while you were away"
+    {"Security", &secLogPage},      // what happened, kept in flash; the menu badges unseen warnings
     {"Security", &myNetPage},       // passive, like the scanners
     {"Security", &attackPage},     // listen-only: WiFi disconnect floods and Bluetooth spam
     {"Security", &probePage},

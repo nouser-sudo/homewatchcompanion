@@ -20,7 +20,7 @@
 // the rest when you hold the lower button. Do that at home, when you know
 // every access point there is yours (router, extenders, mesh nodes).
 //   lower tap: scroll     hold: trust the access points seen now
-// The board only hears 2.4 GHz.
+// The board only hears 2.4 GHz (the PC version hears 2.4, 5 and 6 GHz).
 
 #include <Preferences.h>
 #include <WiFi.h>
@@ -41,7 +41,23 @@ uint32_t capAskedMs = 0, capHeardMs = 0, nextCapMs = 0;
 uint8_t capCh = 0;
 int capTurn = 0;
 
+#ifdef HOMEWATCH_PC
+constexpr int KNOWN_NETS = 3, KNOWN_APS = 24;  // 3 bands x mesh nodes (the PC version's own flash)
+#else
 constexpr int KNOWN_NETS = 3, KNOWN_APS = 12;
+#endif
+
+// The PC version hears 2.4, 5 and 6 GHz. A tri-band router normally runs a
+// different security per band (WPA3 only on 6 GHz, WPA2/WPA3 on the others),
+// so security is compared within each band there. The board hears 2.4 GHz only.
+inline int bandSlot(uint8_t band) {
+#ifdef HOMEWATCH_PC
+  return band == 6 ? 2 : band == 5 ? 1 : 0;
+#else
+  (void)band;
+  return 0;
+#endif
+}
 struct KnownNet {
   char ssid[33];
   uint8_t count;
@@ -204,13 +220,21 @@ void checkNetwork(const char *ssid) {
   for (int i = 0; i < apCount; i++)
     if (!strcmp(aps[i].ssid, ssid)) idx[n++] = i;
 
+#ifdef HOMEWATCH_PC
+  reportAdd(rep, MARK_INFO, "\"%s\" (this PC is on it)", ssid);  // the PC version's network is the PC's own
+#else
   reportAdd(rep, MARK_INFO, "\"%s\"%s", ssid, pcOnIt ? " (this PC is on it)" : " (from homewatch_config.h)");
+#endif
   if (pcOnIt)
     reportAdd(rep, MARK_INFO, "This PC: %s, %s, %s channel %s", pn.auth, pn.cipher, pn.band[0] ? pn.band : "?", pn.ch);
   if (!n) {
+#ifdef HOMEWATCH_PC
+    reportAdd(rep, MARK_INFO, "Not on the air nearby, so nothing to check here right now.");
+#else
     reportAdd(rep, MARK_INFO, pcOnIt && strstr(pn.band, "5")
                                   ? "Not heard on 2.4 GHz: the board can't hear 5 GHz, so it can't check this one for twins."
                                   : "Not on the air nearby (2.4 GHz), so nothing to check here right now.");
+#endif
     return;
   }
 
@@ -219,11 +243,24 @@ void checkNetwork(const char *ssid) {
   bool anyTrusted = false;
   for (int j = 0; j < n; j++) anyTrusted |= trustedAp(k, aps[idx[j]].bssid, havePcB ? pcB : nullptr);
   if (!anyTrusted) {
-    int best = -1;
-    for (int j = 0; j < n; j++) best = max(best, authRank(aps[idx[j]].auth));
+    int best[3] = {-1, -1, -1};  // per band (one slot on the board)
+#ifdef HOMEWATCH_PC
+    int top = pcOnIt ? pcAuthRank(pn.auth) : -1;
+#else
+    int top = -1;  // the board: one band, so its best is the top (unchanged)
+#endif
+    for (int j = 0; j < n; j++) {
+      int &b = best[bandSlot(aps[idx[j]].band)];
+      b = max(b, authRank(aps[idx[j]].auth));
+      top = max(top, b);
+    }
+    // A band's best is trusted only within the normal tri-band difference
+    // (WPA2/WPA3 mixed beside WPA3 only): anything weaker beside your
+    // strongest radio, say an open one on 2.4 GHz, is a twin, not yours.
+    int floorRank = top == 6 ? 5 : top;
     k = findKnown(ssid, true);
     for (int j = 0; j < n && k->count < KNOWN_APS; j++)
-      if (authRank(aps[idx[j]].auth) == best) {
+      if (authRank(aps[idx[j]].auth) == best[bandSlot(aps[idx[j]].band)] && authRank(aps[idx[j]].auth) >= floorRank) {
         memcpy(k->bssid[k->count], aps[idx[j]].bssid, 6);
         k->auth[k->count++] = aps[idx[j]].auth;
       }
@@ -232,16 +269,31 @@ void checkNetwork(const char *ssid) {
               k->count == 1 ? "" : "s");
   }
 
-  // The security it's supposed to have: the strongest of the trusted ones and the PC's view.
-  int expected = pcOnIt ? pcAuthRank(pn.auth) : -1;
+  // The security it's supposed to have, per band: the strongest of the trusted
+  // ones there, and the PC's view on the band the PC is connected on.
+  int expBand[3] = {-1, -1, -1};
   const ApInfo *ref = nullptr;
   for (int j = 0; j < n; j++) {
     const ApInfo &a = aps[idx[j]];
+    int &e = expBand[bandSlot(a.band)];
+#ifdef HOMEWATCH_PC
+    bool pcsAp = havePcB && !memcmp(a.bssid, pcB, 6);
+    if (pcOnIt && (pcsAp || !havePcB)) e = max(e, pcAuthRank(pn.auth));
+#else
+    if (pcOnIt) e = max(e, pcAuthRank(pn.auth));
+#endif
     if (!trustedAp(k, a.bssid, havePcB ? pcB : nullptr)) continue;
-    expected = max(expected, authRank(a.auth));
+    e = max(e, authRank(a.auth));
     if (!ref || a.rssi > ref->rssi) ref = &a;
   }
   if (!ref) ref = &aps[idx[0]];
+  // A band with nothing trusted on it expects at least the weakest of your other bands:
+  // weaker than all your own radios is still a twin.
+  int floorExp = -1;
+  for (int e : expBand)
+    if (e >= 0) floorExp = floorExp < 0 ? e : min(floorExp, e);
+  for (int &e : expBand)
+    if (e < 0) e = floorExp;
 
   // Security of the network itself.
   int r = authRank(ref->auth);
@@ -294,6 +346,7 @@ void checkNetwork(const char *ssid) {
     macText(mac, sizeof mac, a.bssid);
     bool mine = trustedAp(k, a.bssid, havePcB ? pcB : nullptr);
     int ar = authRank(a.auth);
+    int expected = expBand[bandSlot(a.band)];
     if (ar < expected) {
       twins++;
       if (mine)
@@ -353,9 +406,13 @@ void build(uint32_t now) {
   const char *mine[2];
   int nm = mySsids(mine);
   if (!nm) {
+#ifdef HOMEWATCH_PC
+    reportAdd(rep, MARK_INFO, "Which network is yours? Connect this PC to it: the PC version checks the network the PC is on.");
+#else
     reportAdd(rep, MARK_INFO,
               "Which network is yours? Connect this PC to it (the companion tells the board), or put its name in "
               "WIFI_SSID in homewatch_config.h.");
+#endif
   }
   for (int i = 0; i < nm; i++) checkNetwork(mine[i]);
 
@@ -369,7 +426,11 @@ void build(uint32_t now) {
       reportAdd(rep, MARK_WARN, "Lookalike name \"%s\" (ch %d, %d dBm) next to \"%s\": a possible trap. Don't join it.",
                 aps[a].ssid, aps[a].channel, aps[a].rssi, mine[i]);
     }
+#ifdef HOMEWATCH_PC
+  if (nm) reportAdd(rep, MARK_INFO, "%d access points around (2.4, 5 and 6 GHz).", apCount);
+#else
   if (nm) reportAdd(rep, MARK_INFO, "The board only hears 2.4 GHz. %d access points around.", apCount);
+#endif
 }
 
 void trustNow() {
@@ -399,6 +460,7 @@ void trustNow() {
 // their channels (taking turns), for what the scanner can't tell: frame
 // protection and transition mode. Receive only; the scanner pauses meanwhile.
 void captureService(uint32_t now) {
+  if (!SNIFF_POSSIBLE) return;  // the PC version can't listen to beacons
   if (capAskedMs) {
     if (!capHeardMs && sniffChannel() == capCh) capHeardMs = now;
     bool heardEnough = capHeardMs && now - capHeardMs >= 1500;

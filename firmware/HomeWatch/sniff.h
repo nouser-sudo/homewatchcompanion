@@ -11,6 +11,15 @@
 
 #include <Arduino.h>
 
+#ifdef HOMEWATCH_PC
+// A PC's WiFi can't listen to raw frames (Windows offers no monitor mode), so
+// the PC version never listens: pages show "needs the board", never an all-clear.
+constexpr bool SNIFF_POSSIBLE = false;
+#define SNIFF_PC_NOTE "Needs the board: a PC can't hear raw WiFi"
+#else
+constexpr bool SNIFF_POSSIBLE = true;
+#endif
+
 enum SniffWhat : uint8_t { SNIFF_DEAUTH = 1, SNIFF_PROBES = 2, SNIFF_BEACONS = 4, SNIFF_DATA = 8 };
 
 void sniffAcquire(uint8_t what);  // what: any of SNIFF_DEAUTH, SNIFF_PROBES, SNIFF_BEACONS

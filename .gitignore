@@ -3,3 +3,5 @@ firmware/HomeWatch/homewatch_config.h
 # Build output (also contains a copy of config.h)
 firmware/build/
 node_modules/
+# PC version build output
+pc/build/
