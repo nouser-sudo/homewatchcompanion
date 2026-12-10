@@ -111,7 +111,7 @@ void runServices(uint32_t now) {
   petService(now);
   pcPlantService(now);         // cheap: works only when a new PC reading or Claude event came in
   claudeWorkshopService(now);
-  delveService(now);    // Root Delve: Sprig delves on in the background once the game has been opened
+  delveService(now);    // Root Delve: pauses while closed; notices Claude scrolls and new radios meanwhile
 }
 
 // ---- navigation -----------------------------------------------------------------

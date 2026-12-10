@@ -172,6 +172,11 @@ static void handleCommand(char *cmd) {
     char which = arg[0];
     uint32_t ms = arg[1] ? strtoul(arg + 1, nullptr, 10) : 500;
     inputSimulateHold(which == 'u' || which == 'b', which == 'l' || which == 'b', ms);
+#ifdef HOMEWATCH_PC
+  } else if (!strcmp(cmd, "delvefloor") && arg) {  // tests: Root Delve on any floor
+    void delveTestFloor(uint32_t floor);
+    delveTestFloor(strtoul(arg, nullptr, 10));
+#endif
   } else if (!strcmp(cmd, "menu")) goHome();
   else if (!strcmp(cmd, "back")) goBack();
   else if (!strcmp(cmd, "page") && arg) {

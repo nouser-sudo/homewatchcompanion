@@ -45,7 +45,7 @@ extern const Page lanternPage, towerPage, sweeperPage, slingPage, gardenPage, la
 //   pebblePage     "Pebble tower" a pebble added every few minutes the board is on (page_pebble.cpp)
 //   delvePage      "Root Delve"   an idle dungeon crawler: Sprig delves, fights and loots on its own (page_delve.cpp)
 extern const Page radioCityPage, millPage, mossPage, pebblePage, delvePage;
-void delveService(uint32_t nowMs);  // Root Delve goes on in the background (runServices)
+void delveService(uint32_t nowMs);  // Root Delve, while closed: Claude scrolls and new radios (runServices)
 // Seeds for Sprig's garden: the new games give some at game over (page_garden.cpp keeps the count).
 void gardenAddSeeds(int n);
 
