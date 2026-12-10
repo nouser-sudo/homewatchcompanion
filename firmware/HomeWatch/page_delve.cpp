@@ -30,12 +30,14 @@
 //     this page is open) and Bluetooth when another page runs that scanner.
 //   - banked seeds go to Sprig's garden, banked berries feed the real Sprig
 //
-//   upper tap: next view (Delve, Pack, Camp, Bestiary)
+//   upper tap: next view (Delve, Pack, Camp, Bestiary, Runs)
 //   Delve:    lower tap: Rally (heal a quarter, hit harder for a few turns; 90 s cooldown)
 //             hold lower: go back to camp and bank the loot
 //             hold upper: read a scroll
 //   Camp:     lower tap: next upgrade (hold: previous)   hold upper: buy it
 //   Bestiary: lower tap: next biome (hold: previous)
+//   Runs:     three saves. lower tap: next run   hold upper: play it
+//             hold lower twice: start it over (erases it)
 //   hold both buttons for 1 s: quit (the main loop does this for PAGE_GAME pages)
 // Saved in flash (Preferences "games", "delve_state", version 2; version 1
 // from before the biomes is converted) every 2 minutes when it changed, on
@@ -163,9 +165,9 @@ struct Upgrade {
   uint8_t max;
 };
 const Upgrade UPS[] = {
-    {"Vitality", "+12 base health", 20, 1.55, 250},
-    {"Strength", "+2 base attack", 25, 1.6, 250},
-    {"Toughness", "takes less harm", 30, 1.6, 250},
+    {"Vitality", "+8% health", 20, 1.4, 250},
+    {"Strength", "+8% attack", 25, 1.4, 250},
+    {"Toughness", "takes less harm", 30, 1.45, 250},
     {"Luck", "+3% loot and crits", 40, 1.7, 20},
     {"Lantern", "+8% delving speed", 60, 1.8, 15},
     {"Homing whistle", "retreats by itself at low health", 150, 2.5, 5},
@@ -297,9 +299,13 @@ void pop(int x, uint16_t c, uint32_t now, const char *prefix, double v, const ch
 }
 
 // ---- stats ------------------------------------------------------------------------
-// Gear multiplies (so Sprig keeps up with the deeper floors); upgrades add.
-double maxHp() { return (40 + 12.0 * sv.up[UP_VIT]) * pow(1.12, sv.gear[1] + sv.gear[2]); }
-double attack() { return (5 + 2.0 * sv.up[UP_STR]) * pow(1.22, sv.gear[0]); }
+// Balance (the owner asked for harder, 2026-12-09; tuned with a simulation of a
+// player who banks when hurt): gear alone falls behind the critters, so the
+// bosses are walls that take banking and upgrades. Roughly floor 10 in 15-60
+// minutes of play, 30 in 2 hours, 50 in 5-8, 100 in a day and more.
+// Gear and upgrades both multiply, so it stays playable however deep.
+double maxHp() { return 40 * pow(1.08, sv.up[UP_VIT]) * pow(1.06, sv.gear[1] + sv.gear[2]); }
+double attack() { return 5 * pow(1.08, sv.up[UP_STR]) * pow(1.12, sv.gear[0]); }
 float defencePts() { return 1.5f * sv.up[UP_TOUGH] + 1.2f * sv.gear[1] + 0.8f * sv.gear[2]; }
 float harmCut() { float d = defencePts(); return min(0.85f, d / (d + 25)); }  // the share of harm armour takes away
 float luckPct() { return 3.0f * sv.up[UP_LUCK] + 2.0f * sv.gear[3]; }
@@ -313,9 +319,9 @@ float speed(uint32_t now) {
   if (hostLinkAlive(now) && hostStats().valid) s *= 1 + constrain(hostStats().cpu, 0.0f, 100.0f) / 100;
   return s;
 }
-double foeHpAt(uint32_t f) { return 8 * pow(1.068, f - 1.0) * (1 + 0.04 * (f - 1.0)); }
-double foeAtkAt(uint32_t f) { return 2.2 * pow(1.065, f - 1.0) * (1 + 0.03 * (f - 1.0)); }
-double mossAt(uint32_t f) { return (3 + 1.5 * f) * pow(1.05, f - 1.0); }
+double foeHpAt(uint32_t f) { return 12 * pow(1.075, f - 1.0) * (1 + 0.02 * (f - 1.0)); }
+double foeAtkAt(uint32_t f) { return 3.5 * pow(1.07, f - 1.0) * (1 + 0.01 * (f - 1.0)); }
+double mossAt(uint32_t f) { return (3 + 1.5 * f) * pow(1.09, f - 1.0); }
 
 const Critter &foe() {
   int b = sv.foeFlags & 1 ? sv.foeId / 2 : sv.foeId / 5;
@@ -336,25 +342,32 @@ void gearName(char *out, size_t n, int slot) {
 }
 
 // ---- saving -----------------------------------------------------------------------
-void fresh() {
-  memset(&sv, 0, sizeof sv);
-  sv.ver = 2;
-  sv.floor = 1;
-}
+// Three runs (the owner, 2026-12-09), each its own save; "delve_slot" is the
+// one being played. Run 1 keeps the old key, so a save from before carries on.
+constexpr int RUNS = 3;
+const char *const RUN_KEY[RUNS] = {"delve_state", "delve_run2", "delve_run3"};
+int run = 0;
 
-void load() {
-  if (loaded) return;
-  loaded = true;
+void blank(Save &s) {
+  memset(&s, 0, sizeof s);
+  s.ver = 2;
+  s.floor = 1;
+}
+void fresh() { blank(sv); }
+
+// Reads a run's save into out; false: that run is empty.
+bool readRun(int i, Save &out) {
   Preferences p;
   p.begin("games", true);
-  size_t len = p.getBytesLength("delve_state");
+  size_t len = p.isKey(RUN_KEY[i]) ? p.getBytesLength(RUN_KEY[i]) : 0;
   bool ok = false;
-  if (len == sizeof sv) {
-    ok = p.getBytes("delve_state", &sv, sizeof sv) == sizeof sv && sv.ver == 2;
+  if (len == sizeof out) {
+    ok = p.getBytes(RUN_KEY[i], &out, sizeof out) == sizeof out && out.ver == 2;
   } else if (len == sizeof(SaveV1)) {  // from before the biomes: keep the progress
     SaveV1 o;
-    if (p.getBytes("delve_state", &o, sizeof o) == sizeof o && o.ver == 1) {
-      fresh();
+    if (p.getBytes(RUN_KEY[i], &o, sizeof o) == sizeof o && o.ver == 1) {
+      Save &sv = out;
+      blank(sv);
       sv.started = o.started;
       sv.floor = max<uint32_t>(1, o.floor);
       sv.best = o.best;
@@ -381,17 +394,38 @@ void load() {
     }
   }
   p.end();
-  if (!ok || !(sv.hp >= 0) || !(sv.banked >= 0) || !(sv.carried >= 0)) fresh();
-  if (sv.floor < 1) sv.floor = 1;
+  if (!ok || !(out.hp >= 0) || !(out.banked >= 0) || !(out.carried >= 0)) {
+    blank(out);
+    return false;
+  }
+  if (out.floor < 1) out.floor = 1;
+  return out.started;
+}
+
+void loadRun(int i) {
+  run = i;
+  if (!readRun(i, sv)) fresh();
   sv.hp = constrain(sv.hp, 1.0, maxHp());
   lastStepMs = millis();
+  turnAcc = 0;
   rng ^= millis() * 2654435761u + sv.kills;
+}
+
+void load() {
+  if (loaded) return;
+  loaded = true;
+  Preferences p;
+  p.begin("games", true);
+  int i = p.getUChar("delve_slot", 0);
+  p.end();
+  loadRun(i < RUNS ? i : 0);
 }
 
 void save(uint32_t now) {
   Preferences p;
   p.begin("games", false);
-  p.putBytes("delve_state", &sv, sizeof sv);
+  p.putBytes(RUN_KEY[run], &sv, sizeof sv);
+  p.putUChar("delve_slot", run);
   p.end();
   lastSaveMs = now;
   dirty = false;
@@ -408,7 +442,7 @@ void newRoom(uint32_t now) {
     sv.roomKind = R_BOSS;
     sv.foeId = b * 2 + which;
     sv.foeFlags = 1;
-    sv.foeMax = sv.foeHp = foeHpAt(sv.floor) * (which ? 6 : 4);
+    sv.foeMax = sv.foeHp = foeHpAt(sv.floor) * (which ? 8 : 5);
     char n[40];
     foeName(n, sizeof n);
     say(now, "Floor %lu: the %s blocks the way!", (unsigned long)sv.floor, n);
@@ -747,7 +781,7 @@ void readScroll(uint32_t now) {
 }
 
 // ---- the screen ------------------------------------------------------------------------
-enum View : uint8_t { V_DELVE, V_PACK, V_CAMP, V_BESTIARY, V_COUNT };
+enum View : uint8_t { V_DELVE, V_PACK, V_CAMP, V_BESTIARY, V_RUNS, V_COUNT };
 View view = V_DELVE;
 int sel = 0, bestiarySel = 0;
 uint32_t introUntil = 0, buyFlashMs = 0;
@@ -769,7 +803,7 @@ void topBar(const char *title) {
   frame.setTextFont(2);
   frame.setTextColor(C_TEXT);
   frame.setTextDatum(TL_DATUM);
-  drawClipped(title, 4, 1, SCREEN_W - 100);
+  drawClipped(title, 4, 1, SCREEN_W - 110);
   char clk[8] = "--:--";
   if (clockKnown()) {
     time_t t = time(nullptr) + tzOffsetSeconds();
@@ -777,9 +811,9 @@ void topBar(const char *title) {
     gmtime_r(&t, &tm);
     snprintf(clk, sizeof clk, "%02d:%02d", tm.tm_hour, tm.tm_min);
   }
-  text(clk, SCREEN_W - 50, 1, 2, C_TEXT, TR_DATUM);
+  text(clk, SCREEN_W - 60, 1, 2, C_TEXT, TR_DATUM);
   for (int i = 0; i < V_COUNT; i++) {
-    int x = SCREEN_W - 38 + i * 10, y = 9;
+    int x = SCREEN_W - 48 + i * 10, y = 9;
     if (i == view) frame.fillCircle(x, y, 3, C_GOLD);
     else frame.drawCircle(x, y, 2, C_DIM);
   }
@@ -1213,6 +1247,104 @@ void drawBestiary(uint32_t now) {
   drawHints(nullptr, "next biome");
 }
 
+// The Runs view: the three saves.
+struct RunSum {
+  bool used;
+  uint32_t floor, best;
+  double banked;
+} sums[RUNS];
+int runSel = 0;
+uint32_t eraseArmedUntil = 0;
+
+void readSums() {
+  for (int i = 0; i < RUNS; i++) {
+    if (i == run) {
+      sums[i] = {(bool)sv.started, sv.floor, sv.best, sv.banked};
+      continue;
+    }
+    Save s;
+    bool used = readRun(i, s);
+    sums[i] = {used, s.floor, s.best, s.banked};
+  }
+}
+
+void drawRuns(uint32_t now) {
+  frame.fillSprite(rgb(14, 16, 24));
+  topBar("Runs");
+  char t[72], b[12], n[48];
+  for (int i = 0; i < RUNS; i++) {
+    int y = 22 + i * 38;
+    bool on = i == runSel;
+    if (on) frame.fillRoundRect(2, y - 2, SCREEN_W - 4, 36, 4, (int32_t)(eraseArmedUntil - now) > 0 ? rgb(110, 40, 35) : rgb(30, 60, 110));
+    snprintf(t, sizeof t, "Run %d%s", i + 1, i == run ? "  (playing)" : "");
+    text(t, 8, y, 2, i == run ? C_GOLD : on ? C_TEXT : C_DIM);
+    if (sums[i].used) {
+      fmtNum(b, sizeof b, sums[i].banked);
+      biomeName(n, sizeof n, sums[i].floor);
+      snprintf(t, sizeof t, "Floor %lu, %s; deepest %lu; bank %s", (unsigned long)sums[i].floor, n, (unsigned long)sums[i].best, b);
+    } else {
+      snprintf(t, sizeof t, "Empty: a new run starts here");
+    }
+    frame.setTextFont(2);
+    frame.setTextColor(sums[i].used ? (on ? C_TEXT : C_DIM) : rgb(90, 90, 100));
+    drawClipped(t, 8, y + 16, SCREEN_W - 16);
+  }
+  const char *hint = (int32_t)(eraseArmedUntil - now) > 0 ? "Hold lower again to erase it for good"
+                     : runSel == run                       ? "hold lower: start this run over"
+                     : !sums[runSel].used                  ? "hold upper: start a new run here"
+                                                           : "hold upper: play   hold lower: start over";
+  text(hint, SCREEN_W / 2, 137, 2, (int32_t)(eraseArmedUntil - now) > 0 ? C_RED : C_DIM, TC_DATUM);
+  drawHints(nullptr, "next run");
+}
+
+void beginRun(uint32_t now) {
+  sv.started = 1;
+  sv.best = max<uint32_t>(sv.best, 1);
+  sv.hp = maxHp();
+  newRoom(now);
+  say(now, "Run %d: Sprig climbs down into the roots...", run + 1);
+  dirty = true;
+}
+
+void playRun(int i, uint32_t now) {
+  if (i == run) return;
+  save(now);
+  loadRun(i);
+  rallyReadyMs = 0;
+  if (!sv.started) beginRun(now);
+  else say(now, "Run %d: back on floor %lu", run + 1, (unsigned long)sv.floor);
+  save(now);
+  bestiarySel = biomeOf(sv.floor);
+  readSums();
+}
+
+void startOver(int i, uint32_t now) {
+  if (!sums[i].used) {
+    say(now, "Run %d is empty: hold upper to start it", i + 1);
+    return;
+  }
+  if ((int32_t)(eraseArmedUntil - now) <= 0) {  // the first hold only asks
+    eraseArmedUntil = now + 5000;
+    say(now, "Hold lower again to start Run %d over", i + 1);
+    return;
+  }
+  eraseArmedUntil = 0;
+  if (i == run) {
+    fresh();
+    rallyReadyMs = 0;
+    beginRun(now);
+    save(now);
+    bestiarySel = 0;
+  } else {
+    Preferences p;
+    p.begin("games", false);
+    p.remove(RUN_KEY[i]);
+    p.end();
+    say(now, "Run %d erased", i + 1);
+  }
+  readSums();
+}
+
 void drawIntro() {
   frame.fillRoundRect(24, 26, SCREEN_W - 48, 120, 8, C_PANEL);
   frame.drawRoundRect(24, 26, SCREEN_W - 48, 120, 8, C_GOLD);
@@ -1227,7 +1359,7 @@ void drawIntro() {
     text("upper: next view   lower: rally", SCREEN_W / 2, 120, 2, C_DIM, TC_DATUM);
     return;
   }
-  text("upper: next view (Delve, Pack, Camp, Bestiary)", SCREEN_W / 2, 60, 2, C_TEXT, TC_DATUM);
+  text("upper: next view (last: Runs, 3 saves)", SCREEN_W / 2, 60, 2, C_TEXT, TC_DATUM);
   text("lower: rally   hold lower: bank at camp", SCREEN_W / 2, 78, 2, C_TEXT, TC_DATUM);
   text("hold upper: read a scroll", SCREEN_W / 2, 96, 2, C_TEXT, TC_DATUM);
   text("Fainting loses what isn't banked", SCREEN_W / 2, 120, 2, C_GOLD, TC_DATUM);
@@ -1237,7 +1369,8 @@ void draw(uint32_t now) {
   if (view == V_DELVE) drawDelve(now);
   else if (view == V_PACK) drawPack(now);
   else if (view == V_CAMP) drawCamp(now);
-  else drawBestiary(now);
+  else if (view == V_BESTIARY) drawBestiary(now);
+  else drawRuns(now);
   if ((int32_t)(introUntil - now) > 0) drawIntro();
   pushFrame();
 }
@@ -1267,27 +1400,22 @@ void enter() {
   load();
   onPage = true;
   uint32_t now = millis();
-  if (!sv.started) {
-    sv.started = 1;
-    sv.hp = maxHp();
-    newRoom(now);
-    say(now, "Sprig climbs down into the roots...");
-    dirty = true;
-  }
+  if (!sv.started) beginRun(now);
   lastStepMs = now;  // the game was paused while closed: carry on from here
   turnAcc = 0;
   showAway = away.scrolls || away.radios;
   introUntil = now + (showAway ? 6000 : 4000);
   view = V_DELVE;
   bestiarySel = biomeOf(sv.floor);
+  runSel = run;
   lastDrawMs = 0;
   wifiScanAcquire();  // new radios bring merchants and shiny critters
   char b[12], n[48];
   fmtNum(b, sizeof b, sv.banked);
   biomeName(n, sizeof n, sv.floor);
-  Serial.printf("[screen] Root Delve: floor %lu (%s; deepest %lu, camp %lu), health %.0f/%.0f, carrying %.0f moss, bank %s, "
+  Serial.printf("[screen] Root Delve: run %d, floor %lu (%s; deepest %lu, camp %lu), health %.0f/%.0f, carrying %.0f moss, bank %s, "
                 "scrolls %d; meanwhile %lu scrolls, %lu new radios\n",
-                (unsigned long)sv.floor, n, (unsigned long)sv.best, (unsigned long)sv.camp, sv.hp, maxHp(), sv.carried, b,
+                run + 1, (unsigned long)sv.floor, n, (unsigned long)sv.best, (unsigned long)sv.camp, sv.hp, maxHp(), sv.carried, b,
                 sv.scrolls, (unsigned long)away.scrolls, (unsigned long)away.radios);
 }
 
@@ -1306,8 +1434,9 @@ void tick(uint32_t now, const Input &in) {
   } else {
     if (in.upperShort) {
       view = (View)((view + 1) % V_COUNT);
-      static const char *const NAMES[V_COUNT] = {"delve", "pack", "camp", "bestiary"};
+      static const char *const NAMES[V_COUNT] = {"delve", "pack", "camp", "bestiary", "runs"};
       Serial.printf("[screen] Root Delve: %s view\n", NAMES[view]);
+      if (view == V_RUNS) readSums(), runSel = run, eraseArmedUntil = 0;
     }
     if (view == V_DELVE) {
       if (in.lowerShort) rally(now);
@@ -1320,6 +1449,10 @@ void tick(uint32_t now, const Input &in) {
     } else if (view == V_BESTIARY) {
       if (in.lowerShort) bestiarySel = (bestiarySel + 1) % BIOMES;
       if (in.lowerLong || in.lowerRepeat) bestiarySel = (bestiarySel + BIOMES - 1) % BIOMES;
+    } else if (view == V_RUNS) {
+      if (in.lowerShort) runSel = (runSel + 1) % RUNS, eraseArmedUntil = 0;
+      if (in.upperLong) playRun(runSel, now);
+      if (in.lowerLong) startOver(runSel, now);
     }
   }
   if (now - lastDrawMs < 50) return;
