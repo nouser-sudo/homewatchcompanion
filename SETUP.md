@@ -65,7 +65,9 @@ the owner to plug it into another port or use another cable.
 
 - `%USERPROFILE%\.homewatch\homewatch-companion.ps1` exists: the companion is
   already installed, so this is an **update**: pull the pack (step 1) and
-  run the installer again (step 2). Re-running is safe.
+  run the installer again (step 2). Re-running is safe. If the HomeWatch
+  folder has a `.git` folder, don't unpack over it: update it with
+  `sync-from-pack.ps1` (step 4, "The git history").
 - A companion is running if this prints a process id:
   ```powershell
   Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*homewatch-companion.ps1*' } | Select-Object -ExpandProperty ProcessId
@@ -192,9 +194,21 @@ seconds.
 - **Confirming the home network:** this PC's companion starts with no
   confirmed networks, so active scans won't run here yet. **Owner**, at home
   on the board: Active scans > LAN devices, hold ▼, then hold ▼ again.
-- **The git history:** `git clone HomeWatch-history.bundle HomeWatch-git`
-  gives a repository with every branch (`main`, `security-tools`). Worth it if
-  you'll change anything here (see below).
+- **The git history:** the owner keeps this PC on the same version through
+  git, with the board as the courier (2026-12-06). Pull the pack into a
+  temporary folder, then let `toolssync-from-pack.ps1` bring the
+  HomeWatch folder up to the pack's commit:
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File pull-pack.ps1 -Out $env:TEMPhwpack
+  powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMPhwpackHomeWatch	oolssync-from-pack.ps1 -Repo <the HomeWatch folder>
+  ```
+  The first run makes the folder a git repository (every branch) without
+  overwriting anything; files that differ show in `git status`. Later runs
+  move it forward and stop, changing nothing, if this PC's own commits or
+  edits are in the way. It says when the companion changed (run the
+  installer again). The same commit as `git log -1 --oneline` on the main
+  PC means the same version. Nothing updates by itself: the board carries
+  whatever the main PC last flashed or packed (`toolshw.ps1 pack`).
 
 ## Step 5. Tell the owner, in a few lines
 
@@ -205,7 +219,7 @@ anything that failed, with the log line.
 
 This PC isn't where the main repository lives. To bring a change back:
 
-- clone the bundle (step 4) and commit in `HomeWatch-git`, then
+- commit in the HomeWatch folder (made a repository in step 4), then
   `git format-patch -1` (or `git diff > fix.patch` against the unpacked
   files), and
 - write a short notes file: what was wrong, how you found it, what changed,

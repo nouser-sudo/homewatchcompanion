@@ -94,3 +94,6 @@ void tick(uint32_t now, const Input &in) {
 }  // namespace
 
 const Page netInfoPage = {"Network info", enter, [] {}, tick, 0};
+
+// Showing its last screen (or all of it fits): the PC dashboard's tap goes on from here.
+bool netInfoAtEnd() { return lineCount <= 8 || first + 8 >= lineCount; }

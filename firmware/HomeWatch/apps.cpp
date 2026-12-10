@@ -20,17 +20,34 @@
 // Add a page here and it appears in the home menu under its section; the
 // sections show in the order they first appear here.
 const AppEntry APPS[] = {
-    {"Games", &petPage},  // Games first (the owner, 2026-12-06), Sprig first among them
-    {"Games", &safariPage},   // Radio safari: hold its page open while you walk around
-    {"Games", &berriesPage},  // Sprig's berry catch: feeds the real Sprig
-    {"Games", &paddlePage},
-    {"Games", &shooterPage},
-    {"Games", &snakePage},
-    {"Games", &bricksPage},
-    {"Games", &cavePage},
-    {"Games", &stackerPage},
-    {"Games", &routerGamePage},
-    {"Games", &quickDrawPage},
+    // Games come first (the owner, 2026-12-06), in sub-groups (the menu opens a group
+    // like a section). The new games went to the board after the owner tried them in the PC version.
+    {"Games", &petPage, "Sprig"},
+    {"Games", &berriesPage, "Sprig"},
+    {"Games", &gardenPage, "Sprig"},
+    {"Games", &slingPage, "Sprig"},
+    {"Games", &radioCityPage, "Idle"},  // town, aquarium, weather and night sky (replaces Bluetooth crowd)
+    {"Games", &millPage, "Idle"},
+    {"Games", &mossPage, "Idle"},
+    {"Games", &pebblePage, "Idle"},
+    {"Games", &delvePage, "Idle"},  // Root Delve: an idle dungeon crawler
+    {"Games", &safariPage, "Radio"},  // Radio safari: hold its page open while you walk around
+    {"Games", &signalHuntPage, "Radio"},
+    {"Games", &surferPage, "Radio"},
+    {"Games", &paddlePage, "Arcade"},
+    {"Games", &shooterPage, "Arcade"},
+    {"Games", &snakePage, "Arcade"},
+    {"Games", &bricksPage, "Arcade"},
+    {"Games", &cavePage, "Arcade"},
+    {"Games", &lanternPage, "Arcade"},
+    {"Games", &landerPage, "Arcade"},
+    {"Games", &stackerPage, "Puzzle & timing"},
+    {"Games", &routerGamePage, "Puzzle & timing"},
+    {"Games", &quickDrawPage, "Puzzle & timing"},
+    {"Games", &towerPage, "Puzzle & timing"},
+    {"Games", &sweeperPage, "Puzzle & timing"},
+    {"Games", &rhythmPage, "Puzzle & timing"},
+    {"Games", &duelPage, "Puzzle & timing"},
     {"Pages", &wifiPage},
     {"Pages", &blePage},
     {"Pages", &radarPage},
@@ -57,9 +74,7 @@ const AppEntry APPS[] = {
     {"Active scans", &portsPage},
     {"Active scans", &guestPage},
     {"Active scans", &karmaPage},   // the board itself transmits (probe requests for a made-up name)
-    {"Tools", &netInfoPage},
-    {"Tools", &inetPage},
-    {"Tools", &dataPage},
+    // Network info, Internet health and Data use are pages of the PC dashboard now (after the desk plant).
     {"Tools", &clockPage},
     {"Tools", &timerPage},
     {"Tools", &stopwatchPage},
@@ -94,6 +109,9 @@ void runServices(uint32_t now) {
   batteryService(now);
   phoneService(now);    // the link to a paired iPhone (nothing until one is paired)
   petService(now);
+  pcPlantService(now);         // cheap: works only when a new PC reading or Claude event came in
+  claudeWorkshopService(now);
+  delveService(now);    // Root Delve: Sprig delves on in the background once the game has been opened
 }
 
 // ---- navigation -----------------------------------------------------------------
@@ -110,10 +128,14 @@ int mainIndex(const Page *p) {
 }  // namespace
 
 const Page *currentPage() { return current; }
+static bool bothBusy = false;
+void gameUsesBothButtons(bool on) { bothBusy = on; }
+bool gameBothButtonsBusy() { return bothBusy; }
 const Page *previousPage() { return previous; }
 
 void openPage(const Page *p) {
   if (!p || p == current) return;
+  bothBusy = false;
   if (current) {
     current->leave();
     if (current != &menuPage) previous = current;

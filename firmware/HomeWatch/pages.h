@@ -15,6 +15,7 @@ enum PageFlags : uint8_t {
   PAGE_GAME = 2,        // both buttons are game controls; hold both 1 s to leave
   PAGE_STAY_AWAKE = 4,  // the screen never times out on this page
   PAGE_NO_NIGHT = 8,    // keeps its colours and brightness in night mode (the flashlight)
+  PAGE_EXIT_BACK = 16,  // a game opened from another page: "hold both" goes back there, not to the menu
 };
 
 struct Page {
@@ -34,11 +35,16 @@ void alertOpen(const Page *p);  // for background jobs (a timer going off): wake
 const Page *currentPage();
 const Page *previousPage();  // the page before the home menu was opened
 const Page *findPage(const char *name);  // case-insensitive prefix match
+// A game that needs both buttons held together (Moon hopper's boost) turns the
+// "hold both for 1 s: quit" off while it does; opening another page turns it on again.
+void gameUsesBothButtons(bool on);
+bool gameBothButtonsBusy();
 
 // ---- the registry (apps.cpp): one line per app ----
 struct AppEntry {
   const char *section;
   const Page *page;
+  const char *group;  // a sub-group inside the section (Games), or nullptr; one group's entries sit together
 };
 extern const AppEntry APPS[];
 extern const int APP_COUNT;
@@ -51,6 +57,13 @@ extern const Page wifiPage, blePage, radarPage;
 // Claude: sessionsPage is the main page (the overview of all sessions);
 // claudePage is one session's detail, opened from it, and goes back to it.
 extern const Page netInfoPage, pcPage, claudePage, sessionsPage;
+void pcPlantService(uint32_t nowMs);         // the PC dashboard's desk plant grows in the background (page_pc.cpp)
+uint32_t claudeToolSteps();  // Claude tool steps counted since the board started (page_sessions.cpp)
+void claudeWorkshopService(uint32_t nowMs);  // Claude's workshop counts tool steps in the background (page_sessions.cpp)
+// Internet health, Data use and Network info are shown inside the PC dashboard (after the desk plant).
+bool netInfoAtEnd();         // Network info shows its last screen (page_netinfo.cpp)
+bool pcShowingDataUse();     // the dashboard shows Data use now
+void pcOpenDataUse();        // open the dashboard on Data use (the hotspot warning)
 // Point the detail page at one session (its 6-character id) before opening it.
 void claudePageFollow(const char *sid);
 // Highlight this session on the overview (when coming back from its detail).

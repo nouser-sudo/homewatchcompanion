@@ -289,8 +289,9 @@ void loop() {
 
   // Global navigation, before the page sees the buttons.
   if (p->flags & PAGE_GAME) {
-    if (in.bothHeldMs >= BOTH_HELD_EXIT_MS) {
-      goHome();
+    if (in.bothHeldMs >= BOTH_HELD_EXIT_MS && !gameBothButtonsBusy()) {
+      if ((p->flags & PAGE_EXIT_BACK) && previousPage()) openPage(previousPage());
+      else goHome();
       return;
     }
   } else if (p != &menuPage) {

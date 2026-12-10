@@ -14,6 +14,8 @@ extern TFT_eSPI tft;
 // Full-screen off-screen buffer. Every page draws into this, then the whole
 // frame is pushed to the LCD at once, so nothing flickers.
 extern TFT_eSprite frame;
+// While >= 0, every header bar is this colour (the PC dashboard keeps its pages the PC colour).
+extern int headerColorOverride;
 extern char pageLabel[12];  // "1/3" etc, drawn at the right of every header
 
 bool displayBegin();      // powers the LCD, inits TFT_eSPI, allocates the frame buffer

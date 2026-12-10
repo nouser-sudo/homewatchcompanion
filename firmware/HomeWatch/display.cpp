@@ -3,6 +3,9 @@
 #include "settings.h"
 #include "pages.h"  // currentPage, PAGE_NO_NIGHT
 #include "tools.h"  // onExternalPower
+#ifdef HOMEWATCH_PC
+#include "pc.h"  // pcHeadless
+#endif
 #include <soc/soc_memory_layout.h>  // esp_ptr_external_ram() on IDF 4.4 (core 2.0.x)
 
 TFT_eSPI tft;
@@ -19,6 +22,9 @@ bool nightByClock() {
   uint8_t idx = settings.nightIdx;
   if (idx == 0) return false;
   if (idx >= 4) return true;
+#ifdef HOMEWATCH_PC
+  if (pcHeadless()) return false;  // test runs show the normal colours whatever the hour (the owner, 2026-12-06)
+#endif
   time_t t = time(nullptr);
   if (t < 1700000000) return false;  // the clock isn't known yet
   long local = (long)(t + tzOffsetSeconds());
@@ -174,7 +180,10 @@ bool frameInPsram() {
   return p && esp_ptr_external_ram(p);
 }
 
+int headerColorOverride = -1;
+
 void drawHeader(const char *title, const char *right, uint16_t color) {
+  if (headerColorOverride >= 0) color = (uint16_t)headerColorOverride;
   frame.fillRect(0, 0, SCREEN_W, 18, color);
   frame.setTextFont(2);
   // Black text, except on a very dark bar (e.g. the Radar's #102819), where it would vanish.

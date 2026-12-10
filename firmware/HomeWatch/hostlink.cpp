@@ -354,7 +354,7 @@ void handleData(JsonDocument &d) {
   else snprintf(lim, sizeof lim, "%u MB", (unsigned)(warn >> 20));
   secLogAdd(2, "data", 0, "Used %.0f MB on \"%s\" today: past your %s a day warning (it's a phone hotspot's data plan).",
             u.todayMb, u.net, lim);
-  if (!(currentPage()->flags & PAGE_GAME) && currentPage() != &dataPage) alertOpen(&dataPage);
+  if (!(currentPage()->flags & PAGE_GAME) && !pcShowingDataUse()) pcOpenDataUse();
 }
 
 void handleUsage(JsonDocument &d) {

@@ -22,6 +22,33 @@
 extern const Page paddlePage, shooterPage, petPage, snakePage, bricksPage;
 extern const Page safariPage, berriesPage, quickDrawPage, cavePage, stackerPage, routerGamePage;
 
+// New games (2026-12-06), tried in the PC version first:
+//   signalHuntPage "Signal hunt"     find a hidden nearby device by its signal (page_signalhunt.cpp)
+//   surferPage     "Channel surfer"  a runner whose walls are the WiFi channels around you (page_surfer.cpp)
+//   buildRacePage  "Build race"      bet whether a Claude session finishes in time (page_buildrace.cpp)
+//   rhythmPage     "Rhythm tap"      hit notes on the beat; the PC's load sets the tempo (page_rhythm.cpp)
+//   duelPage       "Duel"            two players, best of 5 reaction rounds (page_duel.cpp)
+//   lanternPage    "Lantern dive"    sink down a dark well, keep your light alive (page_lantern.cpp)
+//   towerPage      "Tower drop"      a swinging crane drops floors onto a swaying tower (page_tower.cpp)
+//   sweeperPage    "Field sweeper"     clear a small grid without digging up a hidden snag (page_sweeper.cpp)
+//   slingPage      "Seed sling"      fling Sprig's seeds at crate towers with a slingshot (page_sling.cpp)
+//   landerPage     "Moon hopper"     land a little pod gently on a pad, fuel running low (page_lander.cpp)
+//   gardenPage     "Sprig's garden"  plant the seeds won in games; grown plants feed Sprig (page_garden.cpp)
+extern const Page signalHuntPage, surferPage, buildRacePage, rhythmPage, duelPage;
+extern const Page lanternPage, towerPage, sweeperPage, slingPage, gardenPage, landerPage;
+// Idle games (2026-12-06):
+//   radioCityPage "Radio City Idle"  one place, four views of the radios nearby: town (Bluetooth),
+//                                 aquarium (WiFi), weather (how busy the air is), night sky
+//                                 (every device ever met) (page_radiocity.cpp; replaces Bluetooth crowd)
+//   millPage       "Seed mill"    Sprig grinds seeds into flour; upgrades make it faster (page_mill.cpp)
+//   mossPage       "Moss tiles"   moss slowly spreads over stones; nudge where it grows (page_moss.cpp)
+//   pebblePage     "Pebble tower" a pebble added every few minutes the board is on (page_pebble.cpp)
+//   delvePage      "Root Delve"   an idle dungeon crawler: Sprig delves, fights and loots on its own (page_delve.cpp)
+extern const Page radioCityPage, millPage, mossPage, pebblePage, delvePage;
+void delveService(uint32_t nowMs);  // Root Delve goes on in the background (runServices)
+// Seeds for Sprig's garden: the new games give some at game over (page_garden.cpp keeps the count).
+void gardenAddSeeds(int n);
+
 // Keeps the pet alive in the background, whatever page is showing: updates
 // its stats once a second and saves it now and then. Call it every loop from
 // runServices() in apps.cpp. It is cheap (it does real work once a second).

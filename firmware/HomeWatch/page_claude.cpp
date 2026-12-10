@@ -153,15 +153,9 @@ void draw(uint32_t now, bool standalone = false) {
   frame.drawString(since, SCREEN_W - 12, 37);
   frame.setTextDatum(TL_DATUM);
 
-  // What it's on right now, and how this turn is going.
+  // Where it runs, then how this turn is going, on two lines. What it's on
+  // right now is the newest of the recent steps below (shown once, there).
   char line[96];
-  if (c->nowTool[0] && (c->state == CLAUDE_BUSY || c->state == CLAUDE_WAITING)) {
-    frame.setTextColor(rgb565(217, 119, 87));
-    frame.drawString(c->nowTool, 6, 56);
-    int w = frame.textWidth(c->nowTool) + 12;
-    frame.setTextColor(TFT_WHITE);
-    drawClipped(c->nowWhat, 6 + w, 56, SCREEN_W - 12 - w);
-  }
   // Two untitled sessions in the same folder: tell them apart by their id.
   bool sameDir = false;
   for (int i = 0; i < l.n && !name[0]; i++)
@@ -174,7 +168,10 @@ void draw(uint32_t now, bool standalone = false) {
   }
   char turn[16];
   ago(turn, sizeof turn, now, c->turnStartMs);
-  snprintf(line, sizeof line, "in %s   this turn: %s, %d step%s", where, c->turnStartMs ? turn : "-", c->toolsThisTurn,
+  frame.setTextColor(TFT_DARKGREY);
+  snprintf(line, sizeof line, "in %s", where);
+  drawClipped(line, 6, 56, SCREEN_W - 12);
+  snprintf(line, sizeof line, "this turn: %s, %d step%s", c->turnStartMs ? turn : "-", c->toolsThisTurn,
            c->toolsThisTurn == 1 ? "" : "s");
   uint64_t tin, tout;
   if (!c->pc[0] && claudeUsage(c->sid, tin, tout)) {  // tokens this session used today (from the companion)
